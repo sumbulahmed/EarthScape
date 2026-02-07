@@ -1,0 +1,262 @@
+{% extends "base.html" %}
+{% block title %}Admin Dashboard{% endblock %}
+
+{% block content %}
+<h2>Welcome, {{ username }}</h2>
+<!-- KPI Cards -->
+<div class="kpi-container">  
+    <div class="kpi-card">
+        <i class="fas fa-thermometer-half"></i>
+        <p id="avg-anomaly">0</p>
+        <small>Avg Temp Anomaly</small>
+    </div>
+    <div class="kpi-card">
+        <i class="fas fa-chart-line"></i>
+        <p id="latest-risk">—</p>
+        <small>Latest Risk Level</small>
+    </div>
+    <div class="kpi-card">
+        <i class="fas fa-globe"></i>
+        <p id="total-years">0</p>
+        <small>Total Years Data</small>
+    </div>
+
+    <!-- New KPI Card: Total Feedbacks -->
+   <div class="kpi-card">
+    <i class="fas fa-comments"></i>
+    <p id="total-feedbacks">{{ feedbacks|length }}</p>
+    <small>Total Feedbacks</small>
+</div>
+
+<!-- Total Analysts -->
+<div class="kpi-card">
+    <i class="fas fa-user-tie"></i>
+    <p id="total-analysts">{{ total_analysts }}</p>
+    <small>Total Analysts</small>
+</div>
+</div>
+
+
+<!-- Weather Section with City Selector -->
+<div id="weather-container" class="card" style="display:flex; flex-wrap:wrap; gap:20px; padding:20px; margin-top:50px; background: #162B3E; border-radius:15px; align-items:center; justify-content: space-between;">
+    
+    <!-- Temperature Card -->
+    <div style="text-align:center; flex:1;">
+        <i class="fas fa-temperature-high" style="font-size:30px; color:#ff5722"></i>
+        <h3 id="current-temp">--°C</h3>
+        <small>Temperature</small>
+    </div>
+
+    <!-- Humidity Card -->
+    <div style="text-align:center; flex:1;">
+        <i class="fas fa-tint" style="font-size:30px; color:#2196f3"></i>
+        <h3 id="current-humidity">--%</h3>
+        <small>Humidity</small>
+    </div>
+
+    <!-- Wind Speed Card -->
+    <div style="text-align:center; flex:1;">
+        <i class="fas fa-wind" style="font-size:30px; color:#4caf50"></i>
+        <h3 id="current-wind">-- m/s</h3>
+        <small>Wind Speed</small>
+    </div>
+
+    <!-- City Selector -->
+    <div style="text-align:center; flex:1;">
+        <i class="fas fa-globe" style="font-size:30px; color:#2196f3; margin-top: 5px;" ></i>
+       <br>
+        <input id="city-select" type="text" placeholder="Enter City">
+       
+        <div style="margin-top:5px;"><small id="weather-city">Karachi</small></div>
+    </div>
+</div>
+
+
+
+
+
+
+<!-- Graphs Side by Side -->
+<div class="graph-row">
+    <div class="graph-card card">
+        <h3>Actual vs Predicted Anomaly</h3>
+        <canvas id="histPredChart" width="400" height="300"></canvas>
+    </div>
+    <div class="graph-card card">
+        <h3>Historical Anomalies</h3>
+        <canvas id="histOnlyChart" width="400" height="300"></canvas>
+    </div>
+</div>
+
+<!-- Prediction Section -->
+<div id="predict-section" class="card">
+    <h3>Predict Temperature Anomaly</h3>
+    <input type="number" id="year" placeholder="Enter Year">
+    <button onclick="predict()">Predict</button>
+    <div id="predict-result" class="card" style="margin-top:10px; background: rgba(0,191,255,0.15); padding:10px; border-radius:12px;"></div>
+</div>
+
+<!-- Upload + Retrain (Side by Side) -->
+<div class="admin-actions" id="retrain" style="margin-top: 50px;">
+    <form action="{{ url_for('upload_data') }}" method="POST" enctype="multipart/form-data">
+        <input type="file" name="file" required>
+        <button type="submit">Upload Dataset</button>
+    </form>
+    <form action="{{ url_for('retrain') }}" method="POST">
+        <button type="submit">Retrain Model</button>
+    </form>
+</div>
+<div class="card" style="padding:20px; margin-top:50px;">
+    <h3 id="Feedbacks">Feedbacks</h3>
+    <div class="owl-carousel owl-theme">
+        {% for fb in feedbacks %}
+        <div class="feedback-card" style="background: rgba(0, 191, 255, 0.15); color:white; padding:15px; margin:10px; border-radius:12px; min-width:250px;"> 
+            <p><strong>User:</strong> {{ fb.username }}</p>
+            <p><strong>Message:</strong> {{ fb.message }}</p>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+
+
+
+
+<script>
+
+$(document).ready(function(){
+  $('.owl-carousel').owlCarousel({
+      loop:true,           // infinite loop
+      margin:10,           // space between cards
+      nav:true,            // show next/prev arrows
+      dots:false,          // hide pagination dots (optional)
+      responsive:{
+          0:{ items:1 },   // 1 item on mobile
+          600:{ items:2 }, // 2 items on tablet
+          1000:{ items:3 } // 3 items on desktop
+      }
+  });
+});
+let historicalData = [];
+let histPredChart, histOnlyChart;
+
+// Fetch historical data
+fetch('/history')
+.then(r => r.json())
+.then(data => {
+    historicalData = data.map(d => ({year: d.Year, anomaly: d.Avg_Anomaly}));
+
+    const years = historicalData.map(d => d.year);
+    const anomalies = historicalData.map(d => d.anomaly);
+
+    // Update KPIs
+    document.getElementById('total-years').innerText = years.length;
+    document.getElementById('avg-anomaly').innerText = (anomalies.reduce((a,b)=>a+b,0)/anomalies.length).toFixed(3);
+
+ 
+    // Predict multiple to get predicted anomalies
+    fetch('/predict_multiple',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({years:years})
+    }).then(r=>r.json()).then(preds=>{
+        const predValues = preds.map(p => p.predicted_anomaly);
+
+        // Latest Risk KPI
+        const latestPred = predValues[predValues.length-1];
+        let riskLevel = latestPred >= 1.5 ? "HIGH" : latestPred >= 1.0 ? "MEDIUM" : "LOW";
+        document.getElementById('latest-risk').innerText = riskLevel;
+
+        // Historical vs Predicted Chart
+        const ctx1 = document.getElementById('histPredChart').getContext('2d');
+        histPredChart = new Chart(ctx1,{
+            type:'line',
+            data:{
+                labels: years,
+                datasets:[
+                    {label:'Actual', data: anomalies, borderColor:'#00bfff', fill:false, tension:0.3},
+                    {label:'Predicted', data: predValues, borderColor:'#ff4500', fill:false, tension:0.3}
+                ]
+            },
+            options:{responsive:true}
+        });
+
+        // Historical Only Chart
+        const ctx2 = document.getElementById('histOnlyChart').getContext('2d');
+        histOnlyChart = new Chart(ctx2,{
+            type:'line',
+            data:{
+                labels: years,
+                datasets:[{label:'Historical', data: anomalies, borderColor:'#00ff7f', fill:false, tension:0.3}]
+            },
+            options:{responsive:true}
+        });
+    });
+});
+
+// Predict single year
+function predict(){
+    const year = parseInt(document.getElementById('year').value);
+    if(!year){ alert('Enter valid year'); return; }
+
+    fetch('/predict',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({year})
+    }).then(r=>r.json()).then(d=>{
+        // Update chart
+        histPredChart.data.labels.push(d.year);
+        histPredChart.data.datasets[1].data.push(d.predicted_anomaly);
+        histPredChart.update();
+
+        // Show result below predict button
+        document.getElementById('predict-result').innerHTML =
+            `<strong>Year:</strong> ${d.year} <br>
+             <strong>Predicted Anomaly:</strong> ${d.predicted_anomaly}°C <br>
+             <strong>Risk Level:</strong> ${d.risk_level} (${d.risk_description})`;
+    });
+}
+// --- Weather Fetch Function ---
+// --- Weather Fetch Function ---
+function fetchWeather(city){
+    fetch(`/current_weather?city=${city}`)
+    .then(r => r.json())
+    .then(w => {
+        if(w.error){
+            console.error("Weather API error:", w.message);
+            document.getElementById('current-temp').innerText = "--°C";
+            document.getElementById('current-humidity').innerText = "--%";
+            document.getElementById('current-wind').innerText = "-- m/s";
+        } else {
+            document.getElementById('current-temp').innerText = w.temperature.toFixed(1) + "°C";
+            document.getElementById('current-humidity').innerText = w.humidity + "%";
+            document.getElementById('current-wind').innerText = w.wind_speed + " m/s";
+        }
+        document.getElementById('weather-city').innerText = city;
+    })
+    .catch(err => {
+        console.error("Fetch weather failed:", err);
+        document.getElementById('current-temp').innerText = "--°C";
+        document.getElementById('current-humidity').innerText = "--%";
+        document.getElementById('current-wind').innerText = "-- m/s";
+    });
+}
+
+// --- Initial fetch on page load ---
+const cityInput = document.getElementById('city-select');
+const defaultCity = "Karachi";  // page load ke liye default
+
+if(!cityInput.value) {
+    cityInput.value = defaultCity;  // input field me default 
+}
+fetchWeather(cityInput.value);
+
+// --- Fetch on input change ---
+cityInput.addEventListener('change', function(){
+    const city = this.value.trim();
+    if(city) fetchWeather(city);
+});
+
+
+</script>
+
+{% endblock %}

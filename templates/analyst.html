@@ -1,0 +1,213 @@
+{% extends "base.html" %}
+{% block title %}Analyst Dashboard{% endblock %}
+
+{% block content %}
+<h2>Welcome, {{ username }}</h2>
+
+<!-- Weather Section -->
+<div id="weather-container" class="card" style="display:flex; flex-wrap:wrap; gap:20px; padding:20px; margin-top:20px; background:#162B3E; border-radius:15px; align-items:center; justify-content: space-between;">
+    <!-- Temperature -->
+    <div style="text-align:center; flex:1;">
+        <i class="fas fa-temperature-high" style="font-size:30px; color:#ff5722"></i>
+        <h3 id="current-temp">--°C</h3>
+        <small>Temperature</small>
+    </div>
+
+    <!-- Humidity -->
+    <div style="text-align:center; flex:1;">
+        <i class="fas fa-tint" style="font-size:30px; color:#2196f3"></i>
+        <h3 id="current-humidity">--%</h3>
+        <small>Humidity</small>
+    </div>
+
+    <!-- Wind Speed -->
+    <div style="text-align:center; flex:1;">
+        <i class="fas fa-wind" style="font-size:30px; color:#4caf50"></i>
+        <h3 id="current-wind">-- m/s</h3>
+        <small>Wind Speed</small>
+    </div>
+
+    <!-- City Selector -->
+    <div style="text-align:center; flex:1;">
+        <i class="fas fa-globe" style="font-size:30px; color:#2196f3; margin-top:5px;"></i><br>
+        <input id="city-select" type="text" placeholder="Enter City">
+        <div style="margin-top:5px;"><small id="weather-city">Karachi</small></div>
+    </div>
+</div>
+
+<!-- Graphs -->
+<div class="graph-row" style="display:flex; gap:20px; ">
+    <div class="graph-card card" style="flex:1;">
+        <h3>Actual vs Predicted Anomaly</h3>
+        <canvas id="histPredChart" width="400" height="300"></canvas>
+    </div>
+    <div class="graph-card card" style="flex:1;">
+        <h3>Historical Anomalies</h3>
+        <canvas id="histOnlyChart" width="400" height="300"></canvas>
+    </div>
+</div>
+
+<!-- Prediction Section -->
+<div id="predict-section" class="card" style=" padding:15px;">
+    <h3>Predict Temperature Anomaly</h3>
+    <input type="number" id="year" placeholder="Enter Year">
+    <button onclick="predict()">Predict</button>
+    <div id="predict-result" style="margin-top:10px; background: rgba(0,191,255,0.15); padding:10px; border-radius:12px;"></div>
+</div>
+
+<!-- Feedback Modal -->
+<div id="feedback-modal" class="modal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background: rgba(0,0,0,0.6); align-items:center; justify-content:center;">
+    <div class="modal-content card" style="max-width:400px; margin:auto; padding:20px; border-radius:12px; background:#162B3E;; position:relative;">
+        <span class="close" style="position:absolute; top:10px; right:15px; font-size:20px; cursor:pointer;">&times;</span>
+        <h3 >Submit Feedback</h3>
+        <form id="feedback-form">
+            <input type="text" name="username" placeholder="Your Name" required style="width:100%; margin-bottom:10px; padding:5px;">
+            <textarea name="message" placeholder="Your Feedback" rows="4" required style="width:100%; padding:5px;"></textarea>
+            <button type="submit" style="margin-top:10px;">Submit</button>
+        </form>
+        <div id="feedback-success" style="margin-top:10px; color:limegreen;"></div>
+    </div>
+</div>
+
+<!-- Feedback Button -->
+<div style="text-align:center; margin-top:20px;">
+    <button id="feedback-btn" style="padding:10px 15px;">Give Feedback</button>
+</div>
+
+<!-- Include Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<script>
+let historicalData = [];
+let histPredChart, histOnlyChart;
+
+// Fetch historical data
+fetch('/history').then(r => r.json()).then(data => {
+    historicalData = data.map(d => ({year: d.Year, anomaly: d.Avg_Anomaly}));
+
+    const years = historicalData.map(d => d.year);
+    const anomalies = historicalData.map(d => d.anomaly);
+
+    // Predict multiple years for graph
+    fetch('/predict_multiple', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({years})
+    }).then(r => r.json()).then(preds => {
+        const predValues = preds.map(p => p.predicted_anomaly);
+
+        // Historical vs Predicted Chart
+        const ctx1 = document.getElementById('histPredChart').getContext('2d');
+        histPredChart = new Chart(ctx1, {
+            type:'line',
+            data:{
+                labels: years,
+                datasets:[
+                    {label:'Actual', data: anomalies, borderColor:'#00bfff', fill:false, tension:0.3},
+                    {label:'Predicted', data: predValues, borderColor:'#ff4500', fill:false, tension:0.3}
+                ]
+            },
+            options:{responsive:true}
+        });
+
+        // Historical Only Chart
+        const ctx2 = document.getElementById('histOnlyChart').getContext('2d');
+        histOnlyChart = new Chart(ctx2, {
+            type:'line',
+            data:{
+                labels: years,
+                datasets:[{label:'Historical', data: anomalies, borderColor:'#00ff7f', fill:false, tension:0.3}]
+            },
+            options:{responsive:true}
+        });
+    });
+});
+
+// Predict single year
+function predict() {
+    const year = parseInt(document.getElementById('year').value);
+    if(!year){ alert('Enter valid year'); return; }
+
+    fetch('/predict', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({year})
+    }).then(r => r.json()).then(d => {
+        document.getElementById('predict-result').innerHTML =
+            `<strong>Year:</strong> ${d.year} <br>
+             <strong>Predicted Anomaly:</strong> ${d.predicted_anomaly}°C <br>
+             <strong>Risk Level:</strong> ${d.risk_level} (${d.risk_description})`;
+
+        // Update chart
+        histPredChart.data.labels.push(d.year);
+        histPredChart.data.datasets[1].data.push(d.predicted_anomaly);
+        histPredChart.update();
+    });
+}
+
+// --- Weather Fetch ---
+function fetchWeather(city){
+    fetch(`/current_weather?city=${city}`)
+    .then(r => r.json())
+    .then(w => {
+        if(w.error){
+            console.error("Weather API error:", w.message);
+            document.getElementById('current-temp').innerText = "--°C";
+            document.getElementById('current-humidity').innerText = "--%";
+            document.getElementById('current-wind').innerText = "-- m/s";
+        } else {
+            document.getElementById('current-temp').innerText = w.temperature.toFixed(1) + "°C";
+            document.getElementById('current-humidity').innerText = w.humidity + "%";
+            document.getElementById('current-wind').innerText = w.wind_speed + " m/s";
+        }
+        document.getElementById('weather-city').innerText = city;
+    }).catch(err => console.error(err));
+}
+
+const cityInput = document.getElementById('city-select');
+const defaultCity = "karachi";
+if(!cityInput.value) cityInput.value = defaultCity;
+fetchWeather(cityInput.value);
+cityInput.addEventListener('change', () => {
+    const city = cityInput.value.trim();
+    if(city) fetchWeather(city);
+});
+
+// --- Feedback Modal ---
+const modal = document.getElementById('feedback-modal');
+const btn = document.getElementById('feedback-btn');
+const span = modal.querySelector('.close');
+const form = document.getElementById('feedback-form');
+const successMsg = document.getElementById('feedback-success');
+
+btn.onclick = () => modal.style.display = 'flex';
+span.onclick = () => modal.style.display = 'none';
+window.onclick = (e) => { if(e.target == modal) modal.style.display = 'none'; };
+
+// Feedback form submission
+form.addEventListener('submit', async function(e){
+    e.preventDefault();
+    const username = form.username.value.trim();
+    const message = form.message.value.trim();
+    if(!username || !message) return;
+
+    try {
+        const res = await fetch('/submit_feedback', {
+            method:'POST',
+            headers:{'Content-Type':'application/json'},
+            body: JSON.stringify({username, message})
+        });
+        const data = await res.json();
+        if(data.success){
+            successMsg.innerText = "Feedback submitted successfully!";
+            form.reset();
+            setTimeout(()=> modal.style.display='none', 1500);
+        } else successMsg.innerText = "Failed to submit feedback!";
+    } catch(err){
+        console.error(err);
+        successMsg.innerText = "Error submitting feedback!";
+    }
+});
+</script>
+
+{% endblock %}

@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>EarthScape Login</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<script>
+function toggleSignup(){
+    const loginForm = document.getElementById('login-form');
+    const signupForm = document.getElementById('signup-form');
+
+    if(signupForm.style.display === 'none' || signupForm.style.display === ''){
+        signupForm.style.display = 'block';
+        loginForm.style.display = 'none';
+    } else {
+        signupForm.style.display = 'none';
+        loginForm.style.display = 'block';
+    }
+}
+</script>
+</head>
+<body>
+<div class="login-container">
+    <h2>EarthScape Login</h2>
+    {% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+    <!-- Login Form -->
+    <form id="login-form" method="POST">
+        <input type="text" name="username" placeholder="Username" required>
+        <input type="password" name="password" placeholder="Password" required>
+        <button type="submit">Login</button>
+    </form>
+
+    <hr>
+    <!-- Signup Toggle Button -->
+    <button onclick="toggleSignup()">Sign up as Analyst</button>
+
+    <!-- Signup Form -->
+    <div id="signup-form">
+        <form method="POST" action="{{ url_for('signup') }}">
+            <input type="text" name="username" placeholder="Username" required>
+            <input type="password" name="password" placeholder="Password" required>
+            <button type="submit">Sign Up</button>
+        </form>
+        <button onclick="toggleSignup()" style="margin-top:10px;">Back to Login</button>
+    </div>
+</div>
+</body>
+</html>

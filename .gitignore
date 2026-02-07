@@ -1,0 +1,12 @@
+.env
+__pycache__/
+*.pyc
+venv/
+data/
+*.pkl
+*.csv
+*.docx
+*.pdf
+
+# Project recordings
+project_recording/
